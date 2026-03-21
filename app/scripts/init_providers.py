@@ -104,6 +104,16 @@ async def init_providers():
             "default_base_url": "https://api.302.ai/v1",
             "is_active": True,
             "supported_features": ["chat", "completion", "embedding", "image", "vision", "function_calling", "streaming"]
+        },
+        {
+            "name": "minimax",
+            "display_name": "MiniMax",
+            "description": "MiniMax 提供高性能的 AI 大模型服务，支持 204K tokens 上下文和 Function Calling",
+            "website": "https://www.minimaxi.com",
+            "api_doc_url": "https://platform.minimax.io/docs",
+            "default_base_url": "https://api.minimax.io/v1",
+            "is_active": True,
+            "supported_features": ["chat", "completion", "function_calling", "streaming"]
         }
     ]
     
