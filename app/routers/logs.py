@@ -4,6 +4,7 @@
 """
 
 import logging
+from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -14,6 +15,37 @@ from app.services.log_export_service import get_log_export_service
 
 router = APIRouter(prefix="/system-logs", tags=["系统日志"])
 logger = logging.getLogger("webapi")
+
+
+def _validate_log_filename(filename: str, log_dir: Path) -> Path:
+    """
+    验证日志文件名，防止路径遍历攻击。
+
+    确保:
+    1. 文件名不含路径分隔符或 '..' 序列
+    2. 解析后的绝对路径位于 log_dir 内部
+
+    Args:
+        filename: 用户提供的文件名
+        log_dir: 允许的日志目录
+
+    Returns:
+        经过验证的文件绝对路径
+
+    Raises:
+        HTTPException: 如果文件名不合法
+    """
+    # Reject any path separators or parent-directory references outright
+    if '/' in filename or '\\' in filename or '..' in filename:
+        raise HTTPException(status_code=400, detail="文件名包含非法字符")
+
+    resolved = (log_dir / filename).resolve()
+    log_dir_resolved = log_dir.resolve()
+
+    if not resolved.is_relative_to(log_dir_resolved):
+        raise HTTPException(status_code=403, detail="访问的路径超出日志目录范围")
+
+    return resolved
 
 
 # 请求模型
@@ -103,6 +135,7 @@ async def read_log_file(
         logger.info(f"📖 用户 {current_user['username']} 读取日志文件: {request.filename}")
         
         service = get_log_export_service()
+        _validate_log_filename(request.filename, service.log_dir)
         content = service.read_log_file(
             filename=request.filename,
             lines=request.lines,
@@ -116,6 +149,8 @@ async def read_log_file(
         
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"❌ 读取日志文件失败: {e}")
         raise HTTPException(status_code=500, detail=f"读取日志文件失败: {str(e)}")
@@ -142,6 +177,12 @@ async def export_logs(
         logger.info(f"📤 用户 {current_user['username']} 导出日志文件")
         
         service = get_log_export_service()
+
+        # Validate each requested filename against path traversal
+        if request.filenames:
+            for fn in request.filenames:
+                _validate_log_filename(fn, service.log_dir)
+
         export_path = service.export_logs(
             filenames=request.filenames,
             level=request.level,
@@ -164,6 +205,8 @@ async def export_logs(
         
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"❌ 导出日志文件失败: {e}")
         raise HTTPException(status_code=500, detail=f"导出日志文件失败: {str(e)}")
@@ -210,7 +253,9 @@ async def delete_log_file(
         logger.warning(f"🗑️ 用户 {current_user['username']} 删除日志文件: {filename}")
         
         service = get_log_export_service()
-        file_path = service.log_dir / filename
+
+        # 路径遍历防护：验证文件名在日志目录内
+        file_path = _validate_log_filename(filename, service.log_dir)
         
         if not file_path.exists():
             raise HTTPException(status_code=404, detail="日志文件不存在")
@@ -231,4 +276,3 @@ async def delete_log_file(
     except Exception as e:
         logger.error(f"❌ 删除日志文件失败: {e}")
         raise HTTPException(status_code=500, detail=f"删除日志文件失败: {str(e)}")
-
